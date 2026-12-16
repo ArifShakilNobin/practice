@@ -4,21 +4,24 @@
 তাই `index.html` ছোট থাকে এবং স্ট্যাটিক হোস্টিংয়ে সরাসরি ডিপ্লয় করা যায়।
 
 ```
-bcs-portal/
+practice/
 ├── index.html      # অ্যাপের UI + লজিক (ডেটা ছাড়া)
 ├── data/
 │   ├── bangla.json        # বাংলা ভাষা ও সাহিত্য (সব টপিক)
 │   ├── math.json
 │   ├── english.json
 │   └── ... (মোট ১০টি ফাইল)
+├── tools/          # PDF নিষ্কাশন ও বিল্ড স্ক্রিপ্ট (ডিপ্লয়ে যায় না)
 ├── vercel.json
+├── .vercelignore
 └── README.md
 ```
 
 ## লোকালি চালিয়ে দেখা
 
 ```bash
-cd bcs-portal
+git clone https://github.com/ArifShakilNobin/practice.git
+cd practice
 python3 -m http.server 8000
 # ব্রাউজারে: http://localhost:8000
 ```
@@ -66,6 +69,8 @@ npx vercel --prod   # প্রোডাকশন ডিপ্লয়
 
 ## PDF থেকে প্রশ্ন যোগ করার টুল
 
-`pdf-question-extract/` ফোল্ডারে (এই সাইটের বাইরে) মূল নিষ্কাশন স্ক্রিপ্ট ও PDF-এর কাঁচা
-ফলাফল রাখা আছে — `extract.py` (PDF → প্রশ্ন JSON) ও `build_site.py` (JSON → `data/*.json`
-+ `index.html`)। নতুন PDF যোগ করতে সেখানের নির্দেশনা দেখুন।
+`tools/` ফোল্ডারে মূল নিষ্কাশন স্ক্রিপ্ট ও PDF-এর কাঁচা
+ফলাফল রাখা আছে — `tools/extract.py` (PDF → প্রশ্ন JSON) ও `tools/build_site.py`
+(JSON → `data/*.json` + `index.html`)। নতুন PDF যোগ করার ধাপ `tools/README.md`-তে
+বিস্তারিত লেখা আছে। (এই `tools/` ফোল্ডার শুধু সোর্স — Vercel সাইটে যায় না,
+`.vercelignore` দেখুন।)
