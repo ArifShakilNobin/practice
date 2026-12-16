@@ -565,8 +565,8 @@
           </div>
         </div>
 
-        <!-- Topic Breakdown -->
-        <div class="space-y-3">
+        <!-- Topic Breakdown (hidden: topic names would reveal the source) -->
+        <div class="space-y-3 hidden">
           <h3 class="text-base font-bold text-slate-900 dark:text-white">টপিকভিত্তিক ফলাফল</h3>
           <div id="topicBreakdownList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
         </div>
@@ -1248,7 +1248,9 @@
         els.activeModePill.textContent = sess.mode === 'practice' ? 'প্র্যাকটিস মোড' : 'পরীক্ষা মোড';
         els.activeSubjectPill.textContent = sess.subjectName;
         els.questionCounterText.textContent = 'প্রশ্ন ' + toBnDigits(idx + 1) + ' / ' + toBnDigits(total);
-        els.activeTopicsSubtitle.textContent = 'টপিক: ' + sess.topicNames.join(', ');
+        // Topic/source names stay hidden for the whole test + results.
+        els.activeTopicsSubtitle.textContent = '';
+        els.activeTopicsSubtitle.classList.add('hidden');
 
         const answeredCount = sess.answers.filter(function (a) { return a !== null; }).length;
         els.answeredSummaryBadge.textContent = toBnDigits(answeredCount) + ' উত্তর দেওয়া';
@@ -1262,7 +1264,8 @@
             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-950/30');
 
         els.currentQBadge.textContent = 'প্রশ্ন #' + toBnDigits(idx + 1);
-        els.currentTopicBadge.textContent = q.topicName;
+        els.currentTopicBadge.textContent = '';
+        els.currentTopicBadge.classList.add('hidden');
         els.currentExamTag.textContent = q.examTag || '';
 
         els.questionStemText.textContent = q.question;
@@ -1460,8 +1463,7 @@
         els.resultModeBadge.textContent =
           (res.mode === 'practice' ? 'প্র্যাকটিস মোড' : 'পরীক্ষা মোড') +
           (res.autoSubmitted ? ' • সময় শেষ' : '');
-        els.resultTopicsCaption.textContent =
-          res.subjectName + ' • টপিক: ' + res.topicNames.join(', ');
+        els.resultTopicsCaption.textContent = res.subjectName;
 
         els.resNetScore.textContent = toBnDigits(res.netScore);
         els.resCorrect.textContent = toBnDigits(res.correct);
@@ -1558,12 +1560,7 @@
           qNum.className = 'px-2.5 py-0.5 rounded-lg text-xs font-bold bg-slate-800 dark:bg-slate-700 text-white tabular-nums';
           qNum.textContent = 'প্রশ্ন #' + toBnDigits(item.index + 1);
 
-          const tTag = document.createElement('span');
-          tTag.className = 'px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200';
-          tTag.textContent = item.question.topicName;
-
           leftMeta.appendChild(qNum);
-          leftMeta.appendChild(tTag);
 
           const stBadge = document.createElement('span');
           if (item.status === 'correct') {
@@ -1691,9 +1688,7 @@
           title.className = 'font-bold text-slate-900 dark:text-white truncate';
           title.textContent =
             (item.mode === 'practice' ? '[প্র্যাকটিস] ' : '[পরীক্ষা] ') +
-            item.subjectName +
-            ' — ' +
-            (Array.isArray(item.topicNames) ? item.topicNames.join(', ') : '');
+            item.subjectName;
 
           const dateStr = item.createdAt ? new Date(item.createdAt).toLocaleString('bn-BD') : '';
           const sub = document.createElement('div');
