@@ -3,7 +3,7 @@
 
 * keeps `Bcs.html` untouched
 * splits the inline `BCS_SUBJECTS` data block into data/*.json (one file per subject)
-* merges the 465 PDF-extracted questions into their topics (deduplicated)
+* merges the 505 PDF-extracted questions into their topics (deduplicated)
 * rewrites index.html so it loads the JSON at runtime
 """
 import glob
@@ -22,18 +22,28 @@ NEW_TOPICS = {
         "name": "আখতারুজ্জামান ইলিয়াস",
         "description": "খোয়াবনামা, চিলেকোঠার সেপাই, দোজখের ওম, ছোটগল্প ও জীবনী",
         "prefix": "ak",
+        "subject": "bangla",
     },
     "ফররুখ আহমদ": {
         "id": "farukh-ahmad",
         "name": "ফররুখ আহমদ",
         "description": "পাঞ্জেরী, সাত সাগরের মাঝি, কবিতা, উপন্যাস ও প্রবন্ধ",
         "prefix": "fa",
+        "subject": "bangla",
     },
     "ড. মুহম্মদ শহীদুল্লাহ": {
         "id": "muhammad-shahidullah",
         "name": "ড. মুহম্মদ শহীদুল্লাহ",
         "description": "বাংলা ভাষার ইতিবৃত্ত, চর্যাপদ, ভাষাতত্ত্ব ও গবেষণাগ্রন্থ",
         "prefix": "shahid",
+        "subject": "bangla",
+    },
+    "ত্রিভুজ": {
+        "id": "tribhuj",
+        "name": "ত্রিভুজ",
+        "description": "ত্রিভুজের প্রকৃতি, কোণ, বাহু, অনুপাত ও কেন্দ্রসমূহ",
+        "prefix": "tri",
+        "subject": "math",
     },
 }
 
@@ -65,10 +75,10 @@ def main():
             + "\n  ".join(existing_candidates)
         )
     subjects = json.load(open(existing_path, encoding="utf-8"))
-    bangla = next(s for s in subjects if s["id"] == "bangla")
-    topics_by_id = {t["id"]: t for t in bangla["topics"]}
+    subjects_by_id = {s["id"]: s for s in subjects}
+    topics_by_id = {t["id"]: t for s in subjects for t in s["topics"]}
 
-    # create the three new topics
+    # create the new topics in their respective subjects
     for meta in NEW_TOPICS.values():
         if meta["id"] not in topics_by_id:
             topic = {
@@ -77,7 +87,7 @@ def main():
                 "description": meta["description"],
                 "questions": [],
             }
-            bangla["topics"].append(topic)
+            subjects_by_id[meta["subject"]]["topics"].append(topic)
             topics_by_id[meta["id"]] = topic
 
     # index of every existing question id (must stay globally unique)
