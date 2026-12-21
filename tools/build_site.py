@@ -3,7 +3,7 @@
 
 * keeps `Bcs.html` untouched
 * splits the inline `BCS_SUBJECTS` data block into data/*.json (one file per subject)
-* merges the 505 PDF-extracted questions into their topics (deduplicated)
+* merges the 672 PDF-extracted questions into their topics (deduplicated)
 * rewrites index.html so it loads the JSON at runtime
 """
 import glob
@@ -43,6 +43,13 @@ NEW_TOPICS = {
         "name": "ত্রিভুজ",
         "description": "ত্রিভুজের প্রকৃতি, কোণ, বাহু, অনুপাত ও কেন্দ্রসমূহ",
         "prefix": "tri",
+        "subject": "math",
+    },
+    "চতুর্ভুজ": {
+        "id": "chaturbhuj",
+        "name": "চতুর্ভুজ",
+        "description": "চতুর্ভুজের প্রকারভেদ, কোণ, বাহু, কর্ণ ও ক্ষেত্রফল",
+        "prefix": "chb",
         "subject": "math",
     },
 }
