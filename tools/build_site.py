@@ -61,6 +61,7 @@ PDF_TOPIC = {
     "রবীন্দ্রনাথ ঠাকুর": "rabindranath-tagore",
     "বাংলা সাহিত্যের প্রাচীন যুগ": "bangla-prachin-yug",
     "বাংলা সাহিত্যের ইতিহাস বিষয়ক গ্রন্থ": "bangla-itihas-granth",
+    "English literature": "eng-lit",
     **{k: v["id"] for k, v in NEW_TOPICS.items()},
 }
 

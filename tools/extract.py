@@ -31,7 +31,10 @@ SCALE = 1.5
 OPT_LETTERS = ("ক", "খ", "গ", "ঘ", "ঙ")
 ROW_TOL = 5.0
 TAG_GAP = 12.0
-LETTER_ABOVE = 10.0  # how far a text line may start above its letter
+# vertical gap that separates two table rows (cells) of the option grid.
+# Verified on 600dpi renders: lines INSIDE one cell sit 12.7-13.5pt apart,
+# consecutive cells are >=15.7pt apart (usually 16.5), so 14.5 splits cleanly.
+CELL_GAP = 14.5
 
 RENDER_DPI = 600
 # poppler's text layer contains phantom spaces: it reports "ফু টে" although the
@@ -294,8 +297,9 @@ def parse_block(rows, spans, margin, valid_xs):
     # ---- header: question text + optional exam tag ------------------------
     head = rows[0]
     words = head["w"]
-    # split off the exam tag (trailing word group after a wide gap)
-    tag_words, q_words = [], [words[0]]
+    # split off the exam tag (trailing word group after a wide gap).  Without
+    # a tag there is no split and the whole head row is question text.
+    tag_words, q_words = [], list(words)
     if len(words) > 1:
         best_gap, cut = 0.0, None
         for a, b in zip(words, words[1:]):
@@ -321,8 +325,18 @@ def parse_block(rows, spans, margin, valid_xs):
     opt_start = None
     for i in range(1, limit):
         r = rows[i]
-        # question text always starts at the column margin; option rows do not
-        if r["w"][0]["x0"] > margin + 1.5 and row_has_letter(r, valid_xs):
+        # question text always starts at the column margin; option rows do not.
+        # When the FIRST option cell wraps, its label is vertically centred and
+        # lands one row below the cell's first line, so the first line itself
+        # has no letter yet -- accept it when a letter row follows within two
+        # rows (otherwise that line would be swallowed into the question).
+        if r["w"][0]["x0"] > margin + 1.5 and (
+            row_has_letter(r, valid_xs)
+            or any(
+                row_has_letter(rows[j], valid_xs)
+                for j in range(i + 1, min(i + 3, limit))
+            )
+        ):
             opt_start = i
             break
 
@@ -333,61 +347,121 @@ def parse_block(rows, spans, margin, valid_xs):
 
     # ---- option region ----------------------------------------------------
     opt_end = limit
-    opt_words = []
-    for r in rows[q_end:opt_end]:
-        opt_words.extend(r["w"])
+    opt_rows = rows[q_end:opt_end]
 
-    letters = [
-        w
-        for w in opt_words
-        if len(w["t"]) == 1 and w["t"] in OPT_LETTERS and round(w["x0"], 1) in valid_xs
-    ]
-    letter_ids = {id(w) for w in letters}
-    texts = [w for w in opt_words if id(w) not in letter_ids]
+    # Segment the option area into table-row bands.  Lines inside one cell
+    # sit 12.7-13.5pt apart while consecutive table rows are >=15.7pt apart
+    # (verified on 600dpi renders), so a 14.5pt gap splits cells cleanly.
+    # A cell's label is vertically CENTRED and may occupy its own row between
+    # text lines; those label rows are only 5-8pt from their neighbours and
+    # stay inside the band -- which is exactly what the old "label above
+    # word" heuristic got wrong for wrapping cells.
+    bands, cur = [], []
+    for r in opt_rows:
+        if cur and r["y0"] - cur[-1]["y0"] > CELL_GAP:
+            bands.append(cur)
+            cur = []
+        cur.append(r)
+    if cur:
+        bands.append(cur)
 
-    opts = []  # ordered list of dicts
-    if letters:
-        clusters = cluster_letters(letters)
-        # canonical order: by (cluster index, y)
-        order = []
-        for ci, (_, words_c) in enumerate(clusters):
-            for w in sorted(words_c, key=lambda z: z["y0"]):
-                order.append((ci, w))
-        order.sort(key=lambda t: (t[0], t[1]["y0"]))
-        # stable reading order: cluster 0 top->bottom, then cluster 1 ...
-        # but the PDF reads ক খ / গ ঘ (row-major). Re-derive row-major order.
-        opts = [
-            {"letter": w["t"], "cluster": ci, "words": [], "rect": None, "_ly": w["y0"], "_lx": w["x0"]}
-            for ci, w in order
-        ]
-        # assign text words
-        mins = [c[0] for c in clusters]
-        for w in texts:
-            ci = sum(1 for m in mins if m < w["x0"]) - 1
-            ci = max(0, min(ci, len(clusters) - 1))
-            letter_opts = [o for o in opts if o["cluster"] == ci]
-            letter_opts.sort(key=lambda o: o["_ly"])
-            pick = None
-            for o in letter_opts:
-                if o["_ly"] <= w["y0"] + LETTER_ABOVE:
-                    pick = o
-            if pick is None:
-                pick = letter_opts[0]
-            pick["words"].append(w)
-        for o in opts:
-            if o["words"]:
-                xs0 = [w["x0"] for w in o["words"]]
-                xs1 = [w["x1"] for w in o["words"]]
-                ys0 = [w["y0"] for w in o["words"]]
-                ys1 = [w["y1"] for w in o["words"]]
-                o["rect"] = (min(xs0), min(ys0), max(xs1), max(ys1))
-                o["text"] = re.sub(r"\s+", " ", " ".join(w["t"] for w in o["words"])).strip()
+    def band_letters(band):
+        out = []
+        for r in band:
+            for w in r["w"]:
+                if (
+                    len(w["t"]) == 1
+                    and w["t"] in OPT_LETTERS
+                    and round(w["x0"], 1) in valid_xs
+                ):
+                    out.append(w)
+        return out
+
+    # a leading label-less band is the first line of a wrapping first cell
+    if len(bands) > 1 and not band_letters(bands[0]):
+        bands[0:1] = [bands[0] + bands[1]]
+
+    letters = [w for b in bands for w in band_letters(b)]
+    clusters = cluster_letters(letters) if letters else []
+    mins = [c[0] for c in clusters]
+    # exact x -> cluster map for every known (letter) x; comparing raw float
+    # x against the rounded cluster min fails on ties (168.399998 < 168.4)
+    x2c = {}
+    for ci, (_, ws) in enumerate(clusters):
+        for w in ws:
+            x2c[round(w["x0"], 1)] = ci
+
+    def ci_of(x):
+        if not mins:
+            return 0
+        xr = round(x, 1)
+        if xr in x2c:
+            return x2c[xr]
+        c = sum(1 for m in mins if m <= xr) - 1
+        return max(0, min(c, len(mins) - 1))
+
+    opts = []
+    indicator = []
+    for b in bands:
+        bl = band_letters(b)
+        # row-major inside the band: left sub-column first, top to bottom
+        bl.sort(key=lambda w: (ci_of(w["x0"]), w["y0"], w["x0"]))
+        # validate against the canonical ক খ গ ঘ ঙ sequence.  A deviation
+        # means this row is not an option cell but the source's answer
+        # marker line ("ঙ খ ও ঘ" = the answers are খ and ঘ).
+        new, ok = [], True
+        for w in bl:
+            i = len(opts) + len(new)
+            if i < len(OPT_LETTERS) and w["t"] == OPT_LETTERS[i]:
+                new.append(w)
             else:
-                o["rect"] = None
-                o["text"] = ""
+                ok = False
+                break
+        if not ok:
+            ans = bl[1:] if bl and bl[0]["t"] == "ঙ" else bl
+            indicator.extend(w["t"] for w in ans)
+            flags.append("INDICATOR")
+            continue
+        lid = {id(w) for w in new}
+        by_ci = {}
+        for r in b:
+            for w in r["w"]:
+                if id(w) not in lid:
+                    by_ci.setdefault(ci_of(w["x0"]), []).append(w)
+        made = []
+        for w in new:
+            ci = ci_of(w["x0"])
+            if any(o["_ci"] == ci for o in made):
+                flags.append("DUPLETTER")
+                continue
+            o = {"letter": w["t"], "_ci": ci, "words": by_ci.get(ci, []), "rect": None}
+            made.append(o)
+            opts.append(o)
+        # text whose sub-column has no label in this band continues the cell
+        # above it (or the band's own single cell when it wraps past a label)
+        for ci, ws in by_ci.items():
+            if any(o["_ci"] == ci for o in made):
+                continue
+            prior = opts[: len(opts) - len(made)]
+            tgt = next((o for o in reversed(prior) if o["_ci"] == ci), None)
+            if tgt is None and len(made) == 1:
+                tgt = made[0]
+            if tgt is None:
+                flags.append("ORPHAN")
+                continue
+            tgt["words"].extend(ws)
 
-    # row-major display order (ক খ গ ঘ ...)
-    opts = sort_row_major(opts)
+    for o in opts:
+        if o["words"]:
+            xs0 = [w["x0"] for w in o["words"]]
+            xs1 = [w["x1"] for w in o["words"]]
+            ys0 = [w["y0"] for w in o["words"]]
+            ys1 = [w["y1"] for w in o["words"]]
+            o["rect"] = (min(xs0), min(ys0), max(xs1), max(ys1))
+            o["text"] = re.sub(r"\s+", " ", " ".join(w["t"] for w in o["words"])).strip()
+        else:
+            o["rect"] = None
+            o["text"] = ""
 
     # ---- explanation ------------------------------------------------------
     expl = ""
@@ -408,23 +482,30 @@ def parse_block(rows, spans, margin, valid_xs):
     correct = None
     if len(opts) not in (4, 5):
         flags.append(f"option-count={len(opts)}")
-    for oi, o in enumerate(opts):
-        if not o["rect"]:
-            continue
-        x0, y0, x1, y1 = o["rect"]
-        px0, py0, px1, py1 = x0 * SCALE, y0 * SCALE, x1 * SCALE, y1 * SCALE
-        hits = [
-            s
-            for s in spans
-            if s["t"].strip() not in OPT_LETTERS
-            and min(s["bottom"], py1 + 4) - max(s["top"], py0 - 4) > 6
-            and min(s["right"], px1 + 4) - max(s["left"], px0 - 4) > 6
-        ]
-        if hits:
-            if correct is not None:
-                flags.append("MULTI")
+    # an answer-marker row ("ঙ খ ও ঘ") is authoritative: first named answer
+    if indicator:
+        for i, o in enumerate(opts):
+            if o["letter"] == indicator[0]:
+                correct = i
                 break
-            correct = oi
+    if correct is None:
+        for oi, o in enumerate(opts):
+            if not o["rect"]:
+                continue
+            x0, y0, x1, y1 = o["rect"]
+            px0, py0, px1, py1 = x0 * SCALE, y0 * SCALE, x1 * SCALE, y1 * SCALE
+            hits = [
+                s
+                for s in spans
+                if s["t"].strip() not in OPT_LETTERS
+                and min(s["bottom"], py1 + 4) - max(s["top"], py0 - 4) > 6
+                and min(s["right"], px1 + 4) - max(s["left"], px0 - 4) > 6
+            ]
+            if hits:
+                if correct is not None:
+                    flags.append("MULTI")
+                    break
+                correct = oi
     if correct is None and not flags:
         flags.append("NO-BOLD")
 
@@ -442,39 +523,6 @@ def parse_block(rows, spans, margin, valid_xs):
             {"letter": o["letter"], "text": o["text"][:45], "rect": o["rect"]} for o in opts
         ]
     return q
-
-
-def sort_row_major(opts):
-    """Order options the way a human reads them: row by row, left then right.
-
-    Letters come out cluster-major (all of sub-column 0, then sub-column 1).
-    Options sitting on the same visual line share the same text-top, so band
-    by that and sort each band by sub-column.
-    """
-    if len(opts) <= 1:
-        return opts
-
-    def top(o):
-        if o["rect"]:
-            return o["rect"][1]
-        return o.get("_ly") or 0
-
-    items = sorted(opts, key=top)
-    bands, cur, cur_y = [], [], None
-    for o in items:
-        y = top(o)
-        if cur_y is None or y - cur_y <= 8:
-            cur_y = y if cur_y is None else cur_y
-            cur.append(o)
-        else:
-            bands.append(cur)
-            cur, cur_y = [o], y
-    if cur:
-        bands.append(cur)
-    out = []
-    for b in bands:
-        out.extend(sorted(b, key=lambda o: o["cluster"]))
-    return out
 
 
 def extract(pdf):
